@@ -45,6 +45,7 @@ const CONFIG = {
   // ---------- NUMERACIÓN ----------
   serie: "GL",               // Facturas ordinarias: GL-2026-0001
   serieRectificativa: "GLR", // Rectificativas en serie separada (art. 15 RD 1619/2012)
+  seriePresupuesto: "PGL",   // Presupuestos (control documental ISO 9001)
   // ---------- IMPUESTOS ----------
   ivaPorDefecto: 21,
   tiposIVA: [21, 10, 4, 0],
@@ -146,6 +147,7 @@ tr:last-child td { border-bottom: 0; }
 .chip.pagada { color: var(--ok); background: #eef5ef; }
 .chip.vencida { color: var(--error); background: #fbeeec; }
 .chip.rect { color: var(--marca); }
+.chip.ok-pres { color: var(--ok); background: #eef5ef; }
 .lineas td { padding: 6px; }
 .lineas textarea { min-height: 38px; }
 .lineas input { text-align: right; font-family: var(--f-num); }
@@ -196,6 +198,8 @@ tr:last-child td { border-bottom: 0; }
   <nav aria-label="Secciones" id="menu" hidden>
     <button data-ir="lista">Facturas</button>
     <button data-ir="nueva">Nueva factura</button>
+    <button data-ir="presupuestos">Presupuestos</button>
+    <button data-ir="nuevo-presupuesto">Nuevo pres.</button>
     <button data-ir="clientes">Clientes</button>
     <button data-ir="ajustes">Ajustes</button>
   </nav>
@@ -697,7 +701,7 @@ function normalizar(d) {
   d = d || {};
   const ajustes = Object.assign(copia(CONFIG), d.ajustes || {});
   ajustes.emisor = Object.assign(copia(CONFIG.emisor), (d.ajustes && d.ajustes.emisor) || {});
-  return { ajustes, clientes: d.clientes || [], facturas: d.facturas || [] };
+  return { ajustes, clientes: d.clientes || [], facturas: d.facturas || [], presupuestos: d.presupuestos || [] };
 }
 function leerLocal() {
   try { const t = localStorage.getItem(CLAVE); return t ? JSON.parse(t) : null; } catch (e) { return null; }
@@ -718,7 +722,8 @@ async function todasLasFilas(tabla) {
 async function cargarNube() {
   const a = await sb.from('ajustes').select('datos').maybeSingle();
   if (a.error) throw a.error;
-  return normalizar({ ajustes: a.data && a.data.datos, clientes: await todasLasFilas('clientes'), facturas: await todasLasFilas('facturas') });
+  let pres = []; try { pres = await todasLasFilas('presupuestos'); } catch (e) { /* tabla aún no creada */ }
+  return normalizar({ ajustes: a.data && a.data.datos, clientes: await todasLasFilas('clientes'), facturas: await todasLasFilas('facturas'), presupuestos: pres });
 }
 function marcarGuardado() {
   const e = $('#estado-guardado'); if (!e) return;
@@ -747,7 +752,7 @@ async function reemplazarTodo(d) {
   if (!enNube()) { db = nuevo; return guardarLocal(); }
   pendientes++; marcarGuardado();
   try {
-    for (const t of ['facturas', 'clientes']) {
+    for (const t of ['facturas', 'clientes', 'presupuestos']) {
       const del = await sb.from(t).delete().eq('user_id', usuario.id); if (del.error) throw del.error;
       const filas = nuevo[t].map(x => ({ user_id: usuario.id, id: x.id, datos: x, actualizado: ahora() }));
       for (let i = 0; i < filas.length; i += 200) { const r = await sb.from(t).insert(filas.slice(i, i + 200)); if (r.error) throw r.error; }
@@ -899,7 +904,9 @@ function puedeEliminar(f) {
    ===================================================================== */
 let vista = 'lista';
 let actual = null;      // factura abierta en el editor
+let actualPresupuesto = null;
 let filtro = { texto: '', anio: String(new Date().getFullYear()) };
+let filtroPresupuesto = { texto: '', anio: String(new Date().getFullYear()) };
 
 function iniciarApp() {
   $('#menu').hidden = false; $('#sesion').hidden = false;
@@ -909,14 +916,18 @@ function iniciarApp() {
 function ir(v, id) {
   if (v === 'nueva') { actual = nuevaFactura(); v = 'editor'; }
   else if (v === 'editor') { actual = copia(db.facturas.find(f => f.id === id)); }
+  else if (v === 'nuevo-presupuesto') { actualPresupuesto = nuevaPresupuesto(); v = 'editor-presupuesto'; }
+  else if (v === 'editor-presupuesto') { actualPresupuesto = copia(db.presupuestos.find(p => p.id === id)); }
   vista = v;
   $$('#menu button').forEach(b => b.setAttribute('aria-current', String(
-    b.dataset.ir === v || (v === 'editor' && b.dataset.ir === 'nueva' && actual && !actual.creada))));
+    b.dataset.ir === v || (v === 'editor' && b.dataset.ir === 'nueva' && actual && !actual.creada)
+    || (v === 'editor-presupuesto' && b.dataset.ir === 'nuevo-presupuesto' && actualPresupuesto && !actualPresupuesto.creado))));
   pintar(); window.scrollTo(0, 0);
 }
 function abrirBorrador(f) { actual = f; vista = 'editor'; $$('#menu button').forEach(b => b.setAttribute('aria-current', 'false')); pintar(); window.scrollTo(0, 0); }
 function pintar() {
-  ({ lista: pintarLista, editor: pintarEditor, clientes: pintarClientes, ajustes: pintarAjustes })[vista]();
+  ({ lista: pintarLista, editor: pintarEditor, clientes: pintarClientes, ajustes: pintarAjustes,
+     presupuestos: pintarPresupuestos, 'editor-presupuesto': pintarEditorPresupuesto })[vista]();
 }
 $$('#menu button').forEach(b => b.onclick = () => ir(b.dataset.ir));
 
@@ -1601,7 +1612,7 @@ function pintarAjustes() {
     </section>
     <section class="panel pila"><h2>Numeración e impuestos</h2>
       <div class="rejilla">
-        ${ca('serie', 'Serie de facturas')}${ca('serieRectificativa', 'Serie de rectificativas')}
+        ${ca('serie', 'Serie de facturas')}${ca('serieRectificativa', 'Serie de rectificativas')}${ca('seriePresupuesto', 'Serie de presupuestos')}
         ${ca('ivaPorDefecto', 'IVA por defecto (%)', 'number')}${ca('irpfPorDefecto', 'Retención IRPF por defecto (%)', 'number')}
         ${ca('diasVencimiento', 'Días hasta el vencimiento', 'number')}
       </div>
@@ -1639,7 +1650,478 @@ function pintarAjustes() {
 }
 
 /* =====================================================================
-   11. ARRANQUE
+   11. PRESUPUESTOS
+   ===================================================================== */
+function estadoVisiblePresupuesto(p) {
+  if (p.estado === 'borrador') return ['borrador', 'Borrador'];
+  if (p.estado === 'facturado') return ['pagada', 'Facturado'];
+  if (p.estado === 'aceptado') return ['ok-pres', 'Aceptado'];
+  if (p.estado === 'rechazado') return ['rect', 'Rechazado'];
+  if (p.estado === 'caducado' || (p.validezHasta && p.validezHasta < hoy() && p.estado === 'enviado')) return ['vencida', 'Caducado'];
+  return ['emitida', 'Enviado'];
+}
+function nuevaPresupuesto() {
+  const a = db.ajustes, f = hoy();
+  return {
+    id: uid(), estado: 'borrador', serie: a.seriePresupuesto || 'PGL',
+    numero: null, correlativo: null, anio: null,
+    fechaExpedicion: f, validezHasta: sumarDias(f, 30),
+    cliente: { id: '', nombre: '', nif: '', direccion: '', cp: '', ciudad: '', provincia: '', pais: 'España', email: '', telefono: '' },
+    lineas: [{ desc: '', cant: 1, precio: '', dto: 0, iva: a.ivaPorDefecto }],
+    irpf: 0, observaciones: a.observacionesPorDefecto || '',
+    condiciones: 'Presupuesto válido durante 30 días desde la fecha de emisión. Este documento no tiene carácter de factura; la factura se emitirá tras la aceptación formal del presupuesto.',
+    guardarCliente: true, historial: [], facturaId: null, creado: null
+  };
+}
+const ultimoPresupuestoDeSerie = (serie, anio) =>
+  db.presupuestos.filter(p => p.estado !== 'borrador' && p.serie === serie && p.anio === anio)
+    .sort((a, b) => b.correlativo - a.correlativo)[0];
+
+function pintarPresupuestos() {
+  const anios = [...new Set([String(new Date().getFullYear()), ...db.presupuestos.map(p => (p.fechaExpedicion || '').slice(0, 4))])].filter(Boolean).sort().reverse();
+  const t = filtroPresupuesto.texto.toLowerCase();
+  const lista = db.presupuestos
+    .filter(p => !filtroPresupuesto.anio || (p.fechaExpedicion || '').startsWith(filtroPresupuesto.anio))
+    .filter(p => !t || [p.numero || '', p.cliente.nombre, p.cliente.nif].join(' ').toLowerCase().includes(t))
+    .sort((a, b) => (b.fechaExpedicion || '').localeCompare(a.fechaExpedicion || '') || (b.correlativo || 0) - (a.correlativo || 0));
+  $('#vista').innerHTML = `
+  <div class="pila">
+    <div class="fila entre">
+      <div><h1>Presupuestos</h1><p class="sub" style="margin:0">${lista.filter(p => p.estado !== 'borrador').length} numerados · ${lista.filter(p => p.estado === 'aceptado').length} aceptados · ${lista.filter(p => p.estado === 'facturado').length} facturados</p></div>
+      <button class="btn prim" data-ir2="nuevo-presupuesto">+ Nuevo presupuesto</button>
+    </div>
+    <div class="fila">
+      <input id="fp-texto" placeholder="Buscar por número, cliente o NIF" value="${esc(filtroPresupuesto.texto)}" style="flex:1 1 220px" aria-label="Buscar">
+      <select id="fp-anio" style="width:auto" aria-label="Año">
+        <option value="">Todos los años</option>
+        ${anios.map(a => `<option ${a === filtroPresupuesto.anio ? 'selected' : ''}>${a}</option>`).join('')}
+      </select>
+    </div>
+    <div class="tabla-env">
+      ${lista.length ? `<table>
+        <thead><tr><th>Número</th><th>Fecha</th><th>Válido hasta</th><th>Cliente</th><th style="text-align:right">Total</th><th>Estado</th><th></th></tr></thead>
+        <tbody>${lista.map(p => {
+          const [cl, tx] = estadoVisiblePresupuesto(p);
+          return `<tr>
+            <td class="num" style="text-align:left">${esc(p.numero || '—')}</td>
+            <td>${fecha(p.fechaExpedicion)}</td>
+            <td>${p.validezHasta ? fecha(p.validezHasta) : '—'}</td>
+            <td>${esc(p.cliente.nombre || 'Sin cliente')}<br><small style="color:var(--tinta-2)">${esc(p.cliente.nif)}</small></td>
+            <td class="num">${euro(calcular(p).total)}</td>
+            <td><span class="chip ${cl}">${tx}</span></td>
+            <td><div class="fila" style="justify-content:flex-end;flex-wrap:nowrap">
+              <button class="btn chico" data-abrir-p="${p.id}">Abrir</button>
+              <button class="btn chico" data-pdf-p="${p.id}">PDF</button>
+            </div></td></tr>`;
+        }).join('')}</tbody></table>`
+        : `<div class="vacio">No hay presupuestos${filtroPresupuesto.texto || filtroPresupuesto.anio ? ' con estos filtros' : ''}. Pulsa "+ Nuevo presupuesto" para crear el primero.</div>`}
+    </div>
+    <div class="aviso info"><b>Nota legal:</b> Los presupuestos no son facturas y no están sujetos al RD 1619/2012. La factura fiscal se emite tras la aceptación. Se numeran de forma correlativa para el control documental según ISO 9001:2015 (apt. 7.5).</div>
+  </div>`;
+  $$('[data-ir2]').forEach(b => b.onclick = e => { e.preventDefault(); ir(b.dataset.ir2); });
+  $('#fp-texto').oninput = e => { filtroPresupuesto.texto = e.target.value; const pp = e.target.selectionStart; pintarPresupuestos(); const i = $('#fp-texto'); i.focus(); i.setSelectionRange(pp, pp); };
+  $('#fp-anio').onchange = e => { filtroPresupuesto.anio = e.target.value; pintarPresupuestos(); };
+  $$('[data-abrir-p]').forEach(b => b.onclick = () => ir('editor-presupuesto', b.dataset.abrirP));
+  $$('[data-pdf-p]').forEach(b => b.onclick = () => descargarPDFPresupuesto(db.presupuestos.find(p => p.id === b.dataset.pdfP)));
+}
+
+function pintarEditorPresupuesto() {
+  const p = actualPresupuesto;
+  const enviado = p.estado !== 'borrador';
+  const soloLectura = ['rechazado', 'facturado', 'caducado'].includes(p.estado);
+  const [cl, tx] = estadoVisiblePresupuesto(p);
+  const campo = (k, etq, tipo = 'text') => `<label>${etq}<input id="pc-${k}" data-cli="${k}" type="${tipo}" value="${esc(p.cliente[k])}"></label>`;
+  const tituloDoc = p.numero ? `Presupuesto ${p.numero}` : (p.creado ? 'Borrador de presupuesto' : 'Nuevo presupuesto');
+  $('#vista').innerHTML = `
+  <div class="pila">
+    <div class="fila entre">
+      <div><h1>${esc(tituloDoc)}</h1>
+        <p class="sub" style="margin:0">${p.numero
+          ? `Emitido el ${fecha(p.fechaExpedicion)} · <span class="chip ${cl}" style="font-size:12px">${tx}</span>${p.facturaId ? ' · Facturado' : ''}`
+          : 'El número se asigna al numerar el presupuesto.'}</p></div>
+      <div class="fila">
+        <button class="btn" id="pb-volver">← Presupuestos</button>
+        <button class="btn" id="pb-ver">Vista previa</button>
+        <button class="btn oro" id="pb-pdf">Descargar PDF</button>
+      </div>
+    </div>
+    <div id="p-errores"></div>
+    <fieldset ${soloLectura ? 'disabled' : ''} class="pila">
+      <div class="dos">
+        <section class="panel pila"><h2>Cliente</h2>
+          ${!soloLectura && db.clientes.length ? `<label>Cliente guardado
+            <select id="pe-cli-sel"><option value="">— Escribe uno nuevo o elige —</option>
+            ${db.clientes.slice().sort((x, y) => x.nombre.localeCompare(y.nombre)).map(c => `<option value="${c.id}" ${c.id === p.cliente.id ? 'selected' : ''}>${esc(c.nombre)} · ${esc(c.nif)}</option>`).join('')}
+            </select></label>` : ''}
+          <div class="rejilla">
+            ${campo('nombre', 'Nombre o razón social *')}
+            ${campo('nif', 'NIF / CIF')}
+          </div>
+          ${campo('direccion', 'Dirección')}
+          <div class="rejilla">${campo('cp', 'Código postal')}${campo('ciudad', 'Población')}${campo('provincia', 'Provincia')}</div>
+          <div class="rejilla">${campo('telefono', 'Teléfono', 'tel')}${campo('email', 'Email', 'email')}</div>
+          ${!soloLectura ? `<label class="check"><input type="checkbox" id="pe-guardar-cli" ${p.guardarCliente !== false ? 'checked' : ''}> Guardar en mi lista de clientes</label>` : ''}
+        </section>
+        <section class="panel pila"><h2>Datos del presupuesto</h2>
+          <div class="rejilla">
+            <label>Fecha de emisión *<input type="date" id="pe-fexp" value="${esc(p.fechaExpedicion)}"></label>
+            <label>Válido hasta *<input type="date" id="pe-venc" value="${esc(p.validezHasta)}"><small>Vigencia del presupuesto</small></label>
+            <label>Retención IRPF (%)<input type="number" id="pe-irpf" min="0" max="50" step="0.5" value="${esc(p.irpf)}"><small>Solo si aplica retención</small></label>
+          </div>
+        </section>
+      </div>
+      <section class="panel pila"><h2>Conceptos</h2>
+        <div class="tabla-env" style="border:0">
+          <table class="lineas">
+            <thead><tr><th>Descripción</th><th style="text-align:right">Cant.</th><th style="text-align:right">Precio unit.</th><th style="text-align:right">Dto. %</th><th>IVA</th><th style="text-align:right">Importe</th><th></th></tr></thead>
+            <tbody id="pe-lineas"></tbody>
+          </table>
+        </div>
+        ${!soloLectura ? `<div><button class="btn" id="pb-linea">+ Añadir concepto</button></div>` : ''}
+        <div class="totales" id="pe-totales"></div>
+      </section>
+      <section class="panel pila"><h2>Condiciones y observaciones</h2>
+        <label>Condiciones del presupuesto<textarea id="pe-cond" rows="3">${esc(p.condiciones)}</textarea></label>
+        <label>Observaciones<textarea id="pe-obs" rows="2">${esc(p.observaciones)}</textarea></label>
+      </section>
+    </fieldset>
+    <div class="fila entre panel">
+      ${soloLectura ? `
+        <div class="fila"><span class="chip ${cl}" style="padding:6px 14px">${tx}</span>
+          ${p.facturaId ? `<button class="btn" id="pb-ver-fact">Ver factura asociada</button>` : ''}</div>
+        <div class="fila">
+          <button class="btn peligro" id="pb-eliminar">Eliminar</button>
+          <button class="btn" id="pb-duplicar">Duplicar como nuevo</button>
+        </div>
+      ` : enviado ? `
+        <div class="fila">
+          <button class="btn" id="pb-rechazar">Marcar rechazado</button>
+          <button class="btn" id="pb-aceptar">Marcar aceptado</button>
+        </div>
+        <div class="fila">
+          <button class="btn peligro" id="pb-eliminar">Eliminar</button>
+          <button class="btn" id="pb-duplicar">Duplicar como nuevo</button>
+          <button class="btn prim" id="pb-facturar">Convertir en factura</button>
+        </div>
+      ` : `
+        <div class="fila">
+          ${p.creado ? `<button class="btn peligro" id="pb-borrar">Eliminar borrador</button>` : ''}
+        </div>
+        <div class="fila">
+          <button class="btn" id="pb-guardar">Guardar borrador</button>
+          <button class="btn prim" id="pb-enviar">Numerar presupuesto</button>
+        </div>
+      `}
+    </div>
+    ${(p.historial || []).length ? `<section class="panel pila"><h2>Historial de cambios</h2>
+      <ul class="historial">${p.historial.slice().reverse().map(h => `<li><time>${fechaHora(h.fecha)}</time><span><b>${esc(h.accion)}</b>${h.detalle ? ` · ${esc(h.detalle)}` : ''}${h.usuario ? ` <small style="color:var(--tinta-2)">(${esc(h.usuario)})</small>` : ''}</span></li>`).join('')}</ul>
+    </section>` : ''}
+  </div>`;
+  pintarLineasPresupuesto(); pintarTotalesPresupuesto();
+  $('#pb-volver').onclick = () => ir('presupuestos');
+  $('#pb-ver').onclick = () => verPDFPresupuesto(actualPresupuesto);
+  $('#pb-pdf').onclick = () => descargarPDFPresupuesto(actualPresupuesto);
+  if (soloLectura) {
+    const vf = $('#pb-ver-fact'); if (vf) vf.onclick = () => ir('editor', p.facturaId);
+    $('#pb-eliminar').onclick = () => eliminarPresupuesto(p);
+    $('#pb-duplicar').onclick = () => duplicarPresupuesto(p);
+    return;
+  }
+  if (enviado) {
+    $('#pb-aceptar').onclick = () => cambiarEstadoPresupuesto(p, 'aceptado');
+    $('#pb-rechazar').onclick = () => cambiarEstadoPresupuesto(p, 'rechazado');
+    $('#pb-eliminar').onclick = () => eliminarPresupuesto(p);
+    $('#pb-duplicar').onclick = () => duplicarPresupuesto(p);
+    const bf = $('#pb-facturar'); if (bf) bf.onclick = () => convertirEnFactura(p);
+    return;
+  }
+  $$('[data-cli]').forEach(i => i.oninput = () => { p.cliente[i.dataset.cli] = i.value; });
+  const sel = $('#pe-cli-sel'); if (sel) sel.onchange = () => {
+    const c = db.clientes.find(x => x.id === sel.value);
+    p.cliente = c ? copia(c) : { ...nuevaPresupuesto().cliente }; const yy = window.scrollY; pintarEditorPresupuesto(); window.scrollTo(0, yy);
+  };
+  const g = $('#pe-guardar-cli'); if (g) g.onchange = () => p.guardarCliente = g.checked;
+  $('#pe-fexp').oninput = e => p.fechaExpedicion = e.target.value;
+  $('#pe-venc').oninput = e => p.validezHasta = e.target.value;
+  $('#pe-irpf').oninput = e => { p.irpf = e.target.value; pintarTotalesPresupuesto(); };
+  $('#pe-cond').oninput = e => p.condiciones = e.target.value;
+  $('#pe-obs').oninput = e => p.observaciones = e.target.value;
+  $('#pb-linea').onclick = () => { p.lineas.push({ desc: '', cant: 1, precio: '', dto: 0, iva: db.ajustes.ivaPorDefecto }); pintarLineasPresupuesto(); pintarTotalesPresupuesto(); $$('#pe-lineas textarea').pop().focus(); };
+  $('#pb-guardar').onclick = async () => { if (await guardarBorradorPresupuesto()) toast('Borrador guardado'); };
+  $('#pb-enviar').onclick = enviarPresupuesto;
+  const bb = $('#pb-borrar'); if (bb) bb.onclick = () => eliminarPresupuesto(p);
+}
+
+function pintarLineasPresupuesto() {
+  const p = actualPresupuesto, soloLectura = ['rechazado', 'facturado', 'caducado'].includes(p.estado), tipos = db.ajustes.tiposIVA;
+  const c = calcular(p);
+  $('#pe-lineas').innerHTML = p.lineas.map((l, i) => `
+    <tr data-i="${i}">
+      <td class="c-desc"><textarea data-k="desc" aria-label="Descripción" rows="${Math.max(1, String(l.desc).split('\n').length)}" placeholder="Ej.: Montaje de armario 3 puertas">${esc(l.desc)}</textarea></td>
+      <td class="c-n"><input data-k="cant" aria-label="Cantidad" inputmode="decimal" value="${esc(l.cant)}"></td>
+      <td class="c-p"><input data-k="precio" aria-label="Precio unitario" inputmode="decimal" value="${esc(l.precio)}" placeholder="0,00"></td>
+      <td class="c-n"><input data-k="dto" aria-label="Descuento" inputmode="decimal" value="${esc(l.dto)}"></td>
+      <td class="c-n"><select data-k="iva" aria-label="IVA">${[...new Set([...tipos, num(l.iva)])].map(t => `<option value="${t}" ${num(l.iva) === t ? 'selected' : ''}>${t} %</option>`).join('')}</select></td>
+      <td class="num c-imp" data-imp>${euro(c.lineas[i].importe)}</td>
+      <td>${!soloLectura && p.lineas.length > 1 ? `<button class="btn chico" data-quitar-p title="Quitar" aria-label="Quitar concepto">✕</button>` : ''}</td>
+    </tr>`).join('');
+  if (soloLectura) return;
+  $$('#pe-lineas tr').forEach(tr => {
+    const l = p.lineas[+tr.dataset.i];
+    $$('[data-k]', tr).forEach(inp => {
+      inp.oninput = () => {
+        l[inp.dataset.k] = inp.value;
+        if (inp.tagName === 'TEXTAREA') inp.rows = Math.max(1, inp.value.split('\n').length);
+        $('[data-imp]', tr).textContent = euro(calcular({ ...p, lineas: [l] }).lineas[0].importe);
+        pintarTotalesPresupuesto();
+      };
+    });
+    const q = $('[data-quitar-p]', tr); if (q) q.onclick = () => { p.lineas.splice(+tr.dataset.i, 1); pintarLineasPresupuesto(); pintarTotalesPresupuesto(); };
+  });
+}
+function pintarTotalesPresupuesto() {
+  const c = calcular(actualPresupuesto), varios = c.porTipo.length > 1;
+  $('#pe-totales').innerHTML = `
+    ${c.porTipo.map(g => `
+      <div><span>Base imponible${varios ? ` (${g.tipo} %)` : ''}</span><span class="num">${euro(g.base)}</span></div>
+      <div><span>IVA ${g.tipo} %</span><span class="num">${euro(g.cuota)}</span></div>`).join('')}
+    ${num(actualPresupuesto.irpf) ? `<div><span>Retención IRPF ${actualPresupuesto.irpf} %</span><span class="num">${euro(-c.irpfImporte)}</span></div>` : ''}
+    <div class="gran"><span>Total estimado</span><span class="num">${euro(c.total)}</span></div>`;
+}
+
+async function guardarBorradorPresupuesto() {
+  const p = actualPresupuesto;
+  limpiarLineas(p);
+  if (p.guardarCliente !== false && p.cliente.nombre.trim()) {
+    const existente = db.clientes.find(c => c.id && c.id === p.cliente.id) ||
+      db.clientes.find(c => c.nif && p.cliente.nif && c.nif.toUpperCase() === p.cliente.nif.toUpperCase());
+    let cli;
+    if (existente) { Object.assign(existente, copia(p.cliente), { id: existente.id }); cli = existente; }
+    else { cli = copia(p.cliente); cli.id = uid(); db.clientes.push(cli); }
+    p.cliente.id = cli.id;
+    await persistir('clientes', cli);
+  }
+  if (!p.creado) { p.creado = ahora(); anotar(p, 'Borrador creado'); }
+  const i = db.presupuestos.findIndex(x => x.id === p.id);
+  const g = copia(p); if (i >= 0) db.presupuestos[i] = g; else db.presupuestos.push(g);
+  const ok = await persistir('presupuestos', g);
+  pintarEditorPresupuesto();
+  return ok;
+}
+
+function validarPresupuesto(p) {
+  const e = [], a = db.ajustes;
+  if (!a.emisor.nombre || !a.emisor.nif || !a.emisor.direccion) e.push('Faltan tus datos fiscales (nombre, NIF y dirección) en Ajustes.');
+  if (!p.cliente.nombre.trim()) e.push('Indica el nombre o razón social del cliente.');
+  if (!p.fechaExpedicion) e.push('Indica la fecha de emisión.');
+  if (!p.validezHasta) e.push('Indica la fecha de validez del presupuesto.');
+  if (p.validezHasta && p.validezHasta < p.fechaExpedicion) e.push('La fecha de validez no puede ser anterior a la fecha de emisión.');
+  if (!p.lineas.some(l => String(l.desc).trim())) e.push('Añade al menos un concepto con descripción.');
+  if (calcular(p).total <= 0) e.push('El total del presupuesto debe ser mayor que 0.');
+  return e;
+}
+
+async function enviarPresupuesto() {
+  const p = actualPresupuesto;
+  limpiarLineas(p);
+  const errores = validarPresupuesto(p);
+  if (errores.length) {
+    $('#p-errores').innerHTML = `<div class="aviso error"><b>Revisa estos datos:</b><ul>${errores.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
+    $('#p-errores').scrollIntoView({ behavior: 'smooth', block: 'center' }); return;
+  }
+  const anio = p.fechaExpedicion.slice(0, 4), serie = db.ajustes.seriePresupuesto || 'PGL';
+  const ult = ultimoPresupuestoDeSerie(serie, anio);
+  const n = (ult ? ult.correlativo : 0) + 1, numero = formatoNumero(serie, anio, n);
+  if (!(await confirmar(`<b>¿Numerar el presupuesto ${esc(numero)}?</b><br>Total ${euro(calcular(p).total)} a ${esc(p.cliente.nombre)}.<br><br>Se asignará el número ${esc(numero)} y quedará listo para enviar al cliente en PDF.`, 'Numerar presupuesto'))) return;
+  if (p.guardarCliente !== false && p.cliente.nombre.trim()) {
+    const existente = db.clientes.find(c => c.id && c.id === p.cliente.id) ||
+      db.clientes.find(c => c.nif && p.cliente.nif && c.nif.toUpperCase() === p.cliente.nif.toUpperCase());
+    let cli;
+    if (existente) { Object.assign(existente, copia(p.cliente), { id: existente.id }); cli = existente; }
+    else { cli = copia(p.cliente); cli.id = uid(); db.clientes.push(cli); }
+    p.cliente.id = cli.id;
+    await persistir('clientes', cli);
+  }
+  if (!p.creado) p.creado = ahora();
+  Object.assign(p, { estado: 'enviado', anio, correlativo: n, numero,
+    emisor: copia(db.ajustes.emisor),
+    textos: { rgpd: db.ajustes.textoRGPD, codigo: db.ajustes.codigoDocumento, revision: db.ajustes.revisionDocumento },
+    logo: db.ajustes.logo || null });
+  delete p.guardarCliente;
+  anotar(p, 'Numerado', `${numero} · ${euro(calcular(p).total)}`);
+  const i = db.presupuestos.findIndex(x => x.id === p.id);
+  const g = copia(p); if (i >= 0) db.presupuestos[i] = g; else db.presupuestos.push(g);
+  if (await persistir('presupuestos', g)) toast(`Presupuesto ${numero} listo para enviar`);
+  actualPresupuesto = copia(g); pintarEditorPresupuesto();
+}
+
+async function cambiarEstadoPresupuesto(p, nuevoEstado) {
+  const etiquetas = { aceptado: 'Aceptado', rechazado: 'Rechazado', caducado: 'Caducado' };
+  if (!(await confirmar(`<b>¿Marcar el presupuesto ${esc(p.numero)} como "${etiquetas[nuevoEstado]}"?</b>`, etiquetas[nuevoEstado]))) return;
+  const i = db.presupuestos.findIndex(x => x.id === p.id);
+  db.presupuestos[i].estado = nuevoEstado;
+  anotar(db.presupuestos[i], etiquetas[nuevoEstado]);
+  if (await persistir('presupuestos', db.presupuestos[i])) toast(`Presupuesto ${p.numero}: ${etiquetas[nuevoEstado]}`);
+  actualPresupuesto = copia(db.presupuestos[i]); pintarEditorPresupuesto();
+}
+
+async function eliminarPresupuesto(p) {
+  if (!(await confirmar(`<b>¿Eliminar el presupuesto ${esc(p.numero || '(borrador)')}?</b><br>No se puede deshacer.`, 'Eliminar', true))) return;
+  db.presupuestos = db.presupuestos.filter(x => x.id !== p.id);
+  await persistir('presupuestos', p, true);
+  ir('presupuestos');
+}
+
+function duplicarPresupuesto(p) {
+  const n = nuevaPresupuesto();
+  Object.assign(n, { cliente: copia(p.cliente), lineas: copia(p.lineas), irpf: p.irpf, observaciones: p.observaciones, condiciones: p.condiciones });
+  actualPresupuesto = n; vista = 'editor-presupuesto'; pintar(); window.scrollTo(0, 0);
+  toast('Copia creada como borrador nuevo');
+}
+
+async function convertirEnFactura(p) {
+  if (!(await confirmar(`<b>¿Convertir el presupuesto ${esc(p.numero)} en factura?</b><br>Total ${euro(calcular(p).total)} a ${esc(p.cliente.nombre)}.<br><br>Se creará un borrador de factura con los mismos datos. Podrás revisarlo antes de emitirlo.`, 'Crear borrador de factura'))) return;
+  const nf = nuevaFactura();
+  Object.assign(nf, { cliente: copia(p.cliente), lineas: copia(p.lineas), irpf: p.irpf, observaciones: p.observaciones, guardarCliente: false });
+  nf.creada = ahora();
+  anotar(nf, 'Creada desde presupuesto', p.numero);
+  db.facturas.push(copia(nf));
+  await persistir('facturas', nf);
+  const i = db.presupuestos.findIndex(x => x.id === p.id);
+  if (i >= 0) {
+    db.presupuestos[i].estado = 'facturado'; db.presupuestos[i].facturaId = nf.id;
+    anotar(db.presupuestos[i], 'Convertido en factura', nf.id);
+    await persistir('presupuestos', db.presupuestos[i]);
+  }
+  toast('Factura creada como borrador');
+  actual = copia(nf); vista = 'editor'; $$('#menu button').forEach(b => b.setAttribute('aria-current', 'false')); pintar(); window.scrollTo(0, 0);
+}
+
+function generarPDFPresupuesto(p) {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const W = 210, H = 297, M = 14, D = W - M;
+  const negro = () => { doc.setTextColor(0); doc.setDrawColor(0); };
+  const linea = (y, w = 0.2) => { doc.setDrawColor(0); doc.setLineWidth(w); doc.line(M, y, D, y); };
+  const dinero = v => new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v) + ' €';
+  const pct = v => String(v).replace('.', ',') + ' %';
+  const c = calcular(p), varios = c.porTipo.length > 1;
+  const em = p.emisor || db.ajustes.emisor;
+  const tx = p.textos || { rgpd: db.ajustes.textoRGPD, codigo: db.ajustes.codigoDocumento, revision: db.ajustes.revisionDocumento };
+  const logo = p.logo || db.ajustes.logo || null;
+  if (logo) { try { doc.addImage(logo, logo.startsWith('data:image/png') ? 'PNG' : 'JPEG', M, 8, 36, 18, '', 'FAST'); } catch (e) {} }
+  negro(); doc.setFont('helvetica', 'bold'); doc.setFontSize(20);
+  doc.text('PRESUPUESTO', logo ? 56 : M, 18);
+  const numero = p.numero || 'BORRADOR';
+  const meta = [['Nº presupuesto', numero], ['Fecha de emisión', fecha(p.fechaExpedicion)]];
+  if (p.validezHasta) meta.push(['Válido hasta', fecha(p.validezHasta)]);
+  meta.forEach(([k, v], ii) => {
+    const yy = 28 + ii * 4.8;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text(k + ':', D - 34, yy, { align: 'right' });
+    doc.setFont('helvetica', 'bold'); doc.text(v, D, yy, { align: 'right' });
+  });
+  let y = Math.max(46, 28 + meta.length * 4.8 + 2);
+  linea(y, 0.5); y += 6;
+  const bloque = (x, titulo, d) => {
+    let yy = y;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.text(titulo, x, yy); yy += 5;
+    doc.setFontSize(10.5); const nom = doc.splitTextToSize(d.nombre || '', 85); doc.text(nom, x, yy); yy += nom.length * 4.6;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+    const ls = [d.nombreComercial, d.nif && `NIF: ${d.nif}`, d.direccion, [d.cp, d.ciudad].filter(Boolean).join(' '),
+      [d.provincia, d.pais].filter(Boolean).join(', '), d.telefono && `Tel.: ${d.telefono}`, d.email, d.web].filter(Boolean);
+    ls.forEach(l => { const t = doc.splitTextToSize(l, 85); doc.text(t, x, yy); yy += t.length * 4.2; });
+    return yy;
+  };
+  y = Math.max(bloque(M, 'EMISOR', em), bloque(110, 'CLIENTE', p.cliente)) + 3;
+  doc.autoTable({
+    startY: y,
+    head: [['Descripción', 'Cant.', 'Precio unit.', 'Dto.', 'IVA', 'Importe']],
+    body: c.lineas.filter(l => String(l.desc).trim() || num(l.precio)).map(l => [
+      l.desc, String(num(l.cant)).replace('.', ','), dinero(num(l.precio)),
+      num(l.dto) ? pct(num(l.dto)) : '—', pct(num(l.iva)), dinero(l.importe)]),
+    theme: 'grid',
+    margin: { left: M, right: M, top: 24, bottom: 26 },
+    styles: { font: 'helvetica', fontSize: 9, textColor: 0, lineColor: 140, lineWidth: 0.15, cellPadding: 2.2, valign: 'top' },
+    headStyles: { fillColor: [0, 0, 0], textColor: 255, fontStyle: 'bold', lineColor: 0 },
+    alternateRowStyles: { fillColor: [244, 244, 244] },
+    columnStyles: { 1: { halign: 'right', cellWidth: 15 }, 2: { halign: 'right', cellWidth: 27 }, 3: { halign: 'right', cellWidth: 15 }, 4: { halign: 'right', cellWidth: 15 }, 5: { halign: 'right', cellWidth: 28 } },
+    didParseCell: d => { if (d.section === 'head' && d.column.index > 0) d.cell.styles.halign = 'right'; },
+    didDrawPage: d => {
+      if (d.pageNumber > 1) {
+        negro(); doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
+        doc.text(`Presupuesto ${numero} · ${em.nombre}`, M, 15);
+        doc.setFont('helvetica', 'normal'); doc.text('(continuación)', D, 15, { align: 'right' }); linea(18, 0.3);
+      }
+    }
+  });
+  y = doc.lastAutoTable.finalY + 6;
+  const espacio = h => { if (y + h > H - 28) { doc.addPage(); y = 24; } };
+  const filasTot = [];
+  c.porTipo.forEach(g => { filasTot.push([`Base imponible${varios ? ` (${g.tipo} %)` : ''}`, dinero(g.base)]); filasTot.push([`Cuota IVA ${g.tipo} %`, dinero(g.cuota)]); });
+  if (varios) filasTot.push(['Total base imponible', dinero(c.base)]);
+  if (num(p.irpf)) filasTot.push([`Retención IRPF ${String(p.irpf).replace('.', ',')} %`, dinero(-c.irpfImporte)]);
+  espacio(filasTot.length * 5.6 + 12);
+  const xT = 118; let yT = y;
+  doc.setFontSize(9.5);
+  filasTot.forEach(([k, v]) => {
+    doc.setFont('helvetica', 'normal'); doc.text(k, xT, yT + 4);
+    doc.setFont('helvetica', 'bold'); doc.text(v, D - 2, yT + 4, { align: 'right' });
+    doc.setDrawColor(190); doc.setLineWidth(0.15); doc.line(xT, yT + 5.6, D, yT + 5.6); yT += 5.6;
+  });
+  doc.setFillColor(0, 0, 0); doc.rect(xT - 2, yT + 1.5, D - xT + 2, 9, 'F');
+  doc.setTextColor(255); doc.setFontSize(12.5); doc.setFont('helvetica', 'bold');
+  doc.text('TOTAL ESTIMADO', xT, yT + 7.6); doc.text(dinero(c.total), D - 2, yT + 7.6, { align: 'right' });
+  negro();
+  y = Math.max(yT + 14, y + 2);
+  const seccion = (titulo, texto, x, ancho, yy) => {
+    if (!String(texto || '').trim()) return yy;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.text(titulo, x, yy + 3.5);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+    const t = doc.splitTextToSize(texto, ancho); doc.text(t, x, yy + 8); return yy + 8 + t.length * 4.1 + 2;
+  };
+  [['CONDICIONES', p.condiciones], ['OBSERVACIONES', p.observaciones]].forEach(([t, v]) => {
+    if (!String(v || '').trim()) return;
+    const h = doc.splitTextToSize(v, D - M).length * 4.1 + 10; espacio(h); y = seccion(t, v, M, D - M, y);
+  });
+  const total = doc.getNumberOfPages();
+  for (let pg = 1; pg <= total; pg++) {
+    doc.setPage(pg); negro(); linea(H - 22, 0.3);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
+    doc.text([em.nombre, em.nif && `NIF ${em.nif}`, em.telefono, em.email].filter(Boolean).join('  ·  '), M, H - 17.5);
+    doc.setFont('helvetica', 'bold'); doc.text(`Página ${pg} de ${total}`, D, H - 17.5, { align: 'right' });
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(70);
+    doc.text(doc.splitTextToSize(tx.rgpd || '', D - M).slice(0, 2), M, H - 13.5);
+    doc.text(`${tx.codigo || ''}  ${tx.revision || ''}`.trim(), M, H - 6.5);
+    doc.text('Este documento no constituye factura. La factura se emitirá tras la aceptación del presupuesto.', D, H - 6.5, { align: 'right' });
+    if (p.estado === 'borrador') {
+      try { doc.setGState(new doc.GState({ opacity: 0.12 })); } catch (e) {}
+      doc.setTextColor(0); doc.setFont('helvetica', 'bold'); doc.setFontSize(64);
+      doc.text('BORRADOR', W / 2, H / 2, { align: 'center', angle: 35 });
+      try { doc.setGState(new doc.GState({ opacity: 1 })); } catch (e) {}
+    }
+  }
+  doc.setProperties({ title: `Presupuesto ${numero}`, author: em.nombre, subject: `Presupuesto ${numero} · ${p.cliente.nombre}` });
+  return doc;
+}
+function descargarPDFPresupuesto(p) {
+  try {
+    const nombre = `Presupuesto_${p.numero || 'BORRADOR'}_${(p.cliente.nombre || 'cliente').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '_')}.pdf`;
+    generarPDFPresupuesto(p).save(nombre); toast('PDF descargado');
+  } catch (e) { console.error(e); toast('No se pudo crear el PDF: ' + e.message); }
+}
+function verPDFPresupuesto(p) {
+  let url;
+  try { url = generarPDFPresupuesto(p).output('bloburl'); } catch (e) { console.error(e); toast('No se pudo crear la vista previa'); return; }
+  $('#capa').innerHTML = `<div class="modal-fondo"><div class="modal grande" role="dialog" aria-modal="true">
+    <div class="fila entre"><b>Vista previa · ${esc(p.numero || 'Borrador')}</b>
+      <div class="fila"><button class="btn oro" id="vp-pdf">Descargar PDF</button><button class="btn" id="vp-cerrar">Cerrar</button></div></div>
+    <iframe src="${url}" title="Vista previa del presupuesto"></iframe></div></div>`;
+  $('#vp-cerrar').onclick = () => { cerrarCapa(); URL.revokeObjectURL(url); };
+  $('#vp-pdf').onclick = () => descargarPDFPresupuesto(p);
+}
+
+/* =====================================================================
+   12. ARRANQUE
    ===================================================================== */
 async function arrancar() {
   $('#logo-barra').src = LOGO_POR_DEFECTO;
