@@ -1405,10 +1405,12 @@ function generarPDF(f, opc = {}) {
   negro();
 
   // --- Cabecera: logo a color arriba a la izquierda ---
-  try {
-    const p = doc.getImageProperties(logo), lw = 46, lh = Math.min(30, lw * p.height / p.width);
-    doc.addImage(logo, p.fileType, M, 12, lh === 30 ? 30 * p.width / p.height : lw, lh);
-  } catch (e) {}
+  // Si el logotipo guardado no se puede dibujar, se usa el original (nunca queda sin logo)
+  const ponerLogo = img => {
+    const p = doc.getImageProperties(img), lw = 46, lh = Math.min(30, lw * p.height / p.width);
+    doc.addImage(img, p.fileType, M, 12, lh === 30 ? 30 * p.width / p.height : lw, lh);
+  };
+  try { ponerLogo(logo); } catch (e) { try { ponerLogo(LOGO_POR_DEFECTO); } catch (e2) {} }
   doc.setFont('helvetica', 'bold'); doc.setFontSize(!esPres && f.tipo === 'rectificativa' ? 17 : 24);
   doc.text(nombreDoc.toUpperCase(), D, 21, { align: 'right' });
   doc.setFontSize(9.5);
