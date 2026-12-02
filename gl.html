@@ -1385,11 +1385,15 @@ function crearRectificativa(f, modo) {
 /* =====================================================================
    8. PDF (A4, blanco y negro, logo a color, "Página X de Y")
    ===================================================================== */
-function generarPDF(f) {
+// Un solo diseño para facturas y presupuestos: generarPDF(doc, { presupuesto: true })
+function generarPDF(f, opc = {}) {
+  const esPres = !!opc.presupuesto;
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const W = 210, H = 297, M = 15, D = W - M;
-  const usarActuales = f.estado !== 'emitida' || f._corrigiendo;
+  const esBorrador = esPres ? f.estado === 'borrador' : f.estado !== 'emitida';
+  const usarActuales = esPres ? esBorrador : (esBorrador || f._corrigiendo);
+  const nombreDoc = esPres ? 'Presupuesto' : (f.tipo === 'rectificativa' ? 'Factura rectificativa' : 'Factura');
   const em = usarActuales ? db.ajustes.emisor : (f.emisor || db.ajustes.emisor);   // emitidas: datos congelados al emitir
   const tx = !usarActuales && f.textos ? f.textos : { rgpd: db.ajustes.textoRGPD, codigo: db.ajustes.codigoDocumento, revision: db.ajustes.revisionDocumento };
   const logo = usarActuales ? logoActual() : (f.logo || LOGO_POR_DEFECTO);
@@ -1405,12 +1409,15 @@ function generarPDF(f) {
     const p = doc.getImageProperties(logo), lw = 46, lh = Math.min(30, lw * p.height / p.width);
     doc.addImage(logo, p.fileType, M, 12, lh === 30 ? 30 * p.width / p.height : lw, lh);
   } catch (e) {}
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(f.tipo === 'rectificativa' ? 17 : 24);
-  doc.text(f.tipo === 'rectificativa' ? 'FACTURA RECTIFICATIVA' : 'FACTURA', D, 21, { align: 'right' });
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(!esPres && f.tipo === 'rectificativa' ? 17 : 24);
+  doc.text(nombreDoc.toUpperCase(), D, 21, { align: 'right' });
   doc.setFontSize(9.5);
-  const meta = [['Nº factura', numero], ['Fecha de expedición', fecha(f.fechaExpedicion)]];
-  if (f.fechaOperacion && f.fechaOperacion !== f.fechaExpedicion) meta.push(['Fecha de operación', fecha(f.fechaOperacion)]);
-  if (f.vencimiento) meta.push(['Vencimiento', fecha(f.vencimiento)]);
+  const meta = esPres
+    ? [['Nº presupuesto', numero], ['Fecha de emisión', fecha(f.fechaExpedicion)]]
+    : [['Nº factura', numero], ['Fecha de expedición', fecha(f.fechaExpedicion)]];
+  if (!esPres && f.fechaOperacion && f.fechaOperacion !== f.fechaExpedicion) meta.push(['Fecha de operación', fecha(f.fechaOperacion)]);
+  if (!esPres && f.vencimiento) meta.push(['Vencimiento', fecha(f.vencimiento)]);
+  if (esPres && f.validezHasta) meta.push(['Válido hasta', fecha(f.validezHasta)]);
   meta.forEach(([k, v], i) => {
     const y = 28 + i * 4.8;
     doc.setFont('helvetica', 'normal'); doc.text(k + ':', D - 34, y, { align: 'right' });
@@ -1432,7 +1439,7 @@ function generarPDF(f) {
   };
   y = Math.max(bloque(M, 'EMISOR', em), bloque(110, 'CLIENTE', f.cliente)) + 3;
 
-  if (f.tipo === 'rectificativa' && f.rectifica) {
+  if (!esPres && f.tipo === 'rectificativa' && f.rectifica) {
     const t = doc.splitTextToSize(`Rectifica la factura nº ${f.rectifica.numero} de fecha ${fecha(f.rectifica.fecha)}. Motivo: ${f.rectifica.motivo || '—'} (art. 15 RD 1619/2012).`, D - M - 6);
     doc.setLineWidth(0.3); doc.rect(M, y, D - M, t.length * 4.2 + 4);
     doc.setFontSize(9); doc.text(t, M + 3, y + 5); y += t.length * 4.2 + 8;
@@ -1455,7 +1462,7 @@ function generarPDF(f) {
     didDrawPage: d => {
       if (d.pageNumber > 1) {
         negro(); doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
-        doc.text(`${f.tipo === 'rectificativa' ? 'Factura rectificativa' : 'Factura'} ${numero} · ${em.nombre}`, M, 15);
+        doc.text(`${nombreDoc} ${numero} · ${em.nombre}`, M, 15);
         doc.setFont('helvetica', 'normal'); doc.text('(continuación)', D, 15, { align: 'right' }); linea(18, 0.3);
       }
     }
@@ -1479,7 +1486,7 @@ function generarPDF(f) {
   });
   doc.setFillColor(0, 0, 0); doc.rect(xT - 2, yT + 1.5, D - xT + 2, 9, 'F');
   doc.setTextColor(255); doc.setFontSize(12.5); doc.setFont('helvetica', 'bold');
-  doc.text('TOTAL', xT, yT + 7.6); doc.text(dinero(c.total), D - 2, yT + 7.6, { align: 'right' });
+  doc.text(esPres ? 'TOTAL ESTIMADO' : 'TOTAL', xT, yT + 7.6); doc.text(dinero(c.total), D - 2, yT + 7.6, { align: 'right' });
   negro();
 
   // --- Forma de pago (a la izquierda de los totales) ---
@@ -1494,7 +1501,8 @@ function generarPDF(f) {
   y = Math.max(yT + 14, yP + 2);
 
   // --- Notas a todo el ancho ---
-  [['OBSERVACIONES', f.observaciones], ['GARANTÍA', f.garantia], ['MENCIÓN LEGAL', f.mencionLegal]].forEach(([t, v]) => {
+  (esPres ? [['CONDICIONES', f.condiciones], ['OBSERVACIONES', f.observaciones]]
+    : [['OBSERVACIONES', f.observaciones], ['GARANTÍA', f.garantia], ['MENCIÓN LEGAL', f.mencionLegal]]).forEach(([t, v]) => {
     if (!String(v || '').trim()) return;
     const h = doc.splitTextToSize(v, D - M).length * 4.1 + 10; espacio(h); y = seccion(t, v, M, D - M, y);
   });
@@ -1509,15 +1517,16 @@ function generarPDF(f) {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(70);
     doc.text(doc.splitTextToSize(tx.rgpd || '', D - M).slice(0, 2), M, H - 13.5);
     doc.text(`${tx.codigo || ''}  ${tx.revision || ''}`.trim(), M, H - 6.5);
-    doc.text('Factura conforme al RD 1619/2012 (Reglamento de facturación) y a la Directiva 2006/112/CE.', D, H - 6.5, { align: 'right' });
-    if (f.estado !== 'emitida') {
+    doc.text(esPres ? 'Este documento no constituye factura. La factura se emitirá tras la aceptación del presupuesto.'
+      : 'Factura conforme al RD 1619/2012 (Reglamento de facturación) y a la Directiva 2006/112/CE.', D, H - 6.5, { align: 'right' });
+    if (esBorrador) {
       try { doc.setGState(new doc.GState({ opacity: 0.12 })); } catch (e) {}
       doc.setTextColor(0); doc.setFont('helvetica', 'bold'); doc.setFontSize(64);
       doc.text('BORRADOR', W / 2, H / 2, { align: 'center', angle: 35 });
       try { doc.setGState(new doc.GState({ opacity: 1 })); } catch (e) {}
     }
   }
-  doc.setProperties({ title: `Factura ${numero}`, author: em.nombre, subject: `Factura ${numero} · ${f.cliente.nombre}` });
+  doc.setProperties({ title: `${nombreDoc} ${numero}`, author: em.nombre, subject: `${nombreDoc} ${numero} · ${f.cliente.nombre}` });
   return doc;
 }
 const nombrePDF = f => `${f.tipo === 'rectificativa' ? 'Rectificativa' : 'Factura'}_${f.numero || 'BORRADOR'}_${(f.cliente.nombre || 'cliente').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '_')}.pdf`;
@@ -1997,120 +2006,8 @@ async function convertirEnFactura(p) {
   actual = copia(nf); vista = 'editor'; $$('#menu button').forEach(b => b.setAttribute('aria-current', 'false')); pintar(); window.scrollTo(0, 0);
 }
 
-function generarPDFPresupuesto(p) {
-  const { jsPDF } = window.jspdf;
-  // Mismo diseño que generarPDF (facturas): cabecera, márgenes, tabla, totales y pie
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-  const W = 210, H = 297, M = 15, D = W - M;
-  const usarActuales = p.estado === 'borrador';
-  const em = usarActuales ? db.ajustes.emisor : (p.emisor || db.ajustes.emisor);   // numerados: datos congelados al numerar
-  const tx = !usarActuales && p.textos ? p.textos : { rgpd: db.ajustes.textoRGPD, codigo: db.ajustes.codigoDocumento, revision: db.ajustes.revisionDocumento };
-  const logo = usarActuales ? logoActual() : (p.logo || LOGO_POR_DEFECTO);
-  const c = calcular(p), varios = c.porTipo.length > 1;
-  const numero = p.numero || 'BORRADOR';
-  const negro = () => { doc.setTextColor(0); doc.setDrawColor(0); };
-  const linea = (y, g = 0.3) => { doc.setLineWidth(g); doc.line(M, y, D, y); };
-  const dinero = n => euro(n).replace(/ /g, ' ');
-  negro();
-
-  // --- Cabecera: logo a color arriba a la izquierda, título a la derecha ---
-  try {
-    const ip = doc.getImageProperties(logo), lw = 46, lh = Math.min(30, lw * ip.height / ip.width);
-    doc.addImage(logo, ip.fileType, M, 12, lh === 30 ? 30 * ip.width / ip.height : lw, lh);
-  } catch (e) {}
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(24);
-  doc.text('PRESUPUESTO', D, 21, { align: 'right' });
-  doc.setFontSize(9.5);
-  const meta = [['Nº presupuesto', numero], ['Fecha de emisión', fecha(p.fechaExpedicion)]];
-  if (p.validezHasta) meta.push(['Válido hasta', fecha(p.validezHasta)]);
-  meta.forEach(([k, v], ii) => {
-    const yy = 28 + ii * 4.8;
-    doc.setFont('helvetica', 'normal'); doc.text(k + ':', D - 34, yy, { align: 'right' });
-    doc.setFont('helvetica', 'bold'); doc.text(v, D, yy, { align: 'right' });
-  });
-  let y = Math.max(46, 28 + meta.length * 4.8 + 2);
-  linea(y, 0.5); y += 6;
-  const bloque = (x, titulo, d) => {
-    let yy = y;
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.text(titulo, x, yy); yy += 5;
-    doc.setFontSize(10.5); const nom = doc.splitTextToSize(d.nombre || '', 85); doc.text(nom, x, yy); yy += nom.length * 4.6;
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
-    const ls = [d.nombreComercial, d.nif && `NIF: ${d.nif}`, d.direccion, [d.cp, d.ciudad].filter(Boolean).join(' '),
-      [d.provincia, d.pais].filter(Boolean).join(', '), d.telefono && `Tel.: ${d.telefono}`, d.email, d.web].filter(Boolean);
-    ls.forEach(l => { const t = doc.splitTextToSize(l, 85); doc.text(t, x, yy); yy += t.length * 4.2; });
-    return yy;
-  };
-  y = Math.max(bloque(M, 'EMISOR', em), bloque(110, 'CLIENTE', p.cliente)) + 3;
-  doc.autoTable({
-    startY: y,
-    head: [['Descripción', 'Cant.', 'Precio unit.', 'Dto.', 'IVA', 'Importe']],
-    body: c.lineas.filter(l => String(l.desc).trim() || num(l.precio)).map(l => [
-      l.desc, String(num(l.cant)).replace('.', ','), dinero(num(l.precio)),
-      num(l.dto) ? pct(num(l.dto)) : '—', pct(num(l.iva)), dinero(l.importe)]),
-    theme: 'grid',
-    margin: { left: M, right: M, top: 24, bottom: 26 },
-    styles: { font: 'helvetica', fontSize: 9, textColor: 0, lineColor: 140, lineWidth: 0.15, cellPadding: 2.2, valign: 'top' },
-    headStyles: { fillColor: [0, 0, 0], textColor: 255, fontStyle: 'bold', lineColor: 0 },
-    alternateRowStyles: { fillColor: [244, 244, 244] },
-    columnStyles: { 1: { halign: 'right', cellWidth: 15 }, 2: { halign: 'right', cellWidth: 27 }, 3: { halign: 'right', cellWidth: 15 }, 4: { halign: 'right', cellWidth: 15 }, 5: { halign: 'right', cellWidth: 28 } },
-    didParseCell: d => { if (d.section === 'head' && d.column.index > 0) d.cell.styles.halign = 'right'; },
-    didDrawPage: d => {
-      if (d.pageNumber > 1) {
-        negro(); doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
-        doc.text(`Presupuesto ${numero} · ${em.nombre}`, M, 15);
-        doc.setFont('helvetica', 'normal'); doc.text('(continuación)', D, 15, { align: 'right' }); linea(18, 0.3);
-      }
-    }
-  });
-  y = doc.lastAutoTable.finalY + 6;
-  const espacio = h => { if (y + h > H - 28) { doc.addPage(); y = 24; } };
-  const filasTot = [];
-  c.porTipo.forEach(g => { filasTot.push([`Base imponible${varios ? ` (${g.tipo} %)` : ''}`, dinero(g.base)]); filasTot.push([`Cuota IVA ${g.tipo} %`, dinero(g.cuota)]); });
-  if (varios) filasTot.push(['Total base imponible', dinero(c.base)]);
-  if (num(p.irpf)) filasTot.push([`Retención IRPF ${String(p.irpf).replace('.', ',')} %`, dinero(-c.irpfImporte)]);
-  espacio(filasTot.length * 5.6 + 12);
-  const xT = 118; let yT = y;
-  doc.setFontSize(9.5);
-  filasTot.forEach(([k, v]) => {
-    doc.setFont('helvetica', 'normal'); doc.text(k, xT, yT + 4);
-    doc.setFont('helvetica', 'bold'); doc.text(v, D - 2, yT + 4, { align: 'right' });
-    doc.setDrawColor(190); doc.setLineWidth(0.15); doc.line(xT, yT + 5.6, D, yT + 5.6); yT += 5.6;
-  });
-  doc.setFillColor(0, 0, 0); doc.rect(xT - 2, yT + 1.5, D - xT + 2, 9, 'F');
-  doc.setTextColor(255); doc.setFontSize(12.5); doc.setFont('helvetica', 'bold');
-  doc.text('TOTAL ESTIMADO', xT, yT + 7.6); doc.text(dinero(c.total), D - 2, yT + 7.6, { align: 'right' });
-  negro();
-  y = Math.max(yT + 14, y + 2);
-  const seccion = (titulo, texto, x, ancho, yy) => {
-    if (!String(texto || '').trim()) return yy;
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.text(titulo, x, yy + 3.5);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
-    const t = doc.splitTextToSize(texto, ancho); doc.text(t, x, yy + 8); return yy + 8 + t.length * 4.1 + 2;
-  };
-  [['CONDICIONES', p.condiciones], ['OBSERVACIONES', p.observaciones]].forEach(([t, v]) => {
-    if (!String(v || '').trim()) return;
-    const h = doc.splitTextToSize(v, D - M).length * 4.1 + 10; espacio(h); y = seccion(t, v, M, D - M, y);
-  });
-  const total = doc.getNumberOfPages();
-  for (let pg = 1; pg <= total; pg++) {
-    doc.setPage(pg); negro(); linea(H - 22, 0.3);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
-    doc.text([em.nombre, em.nif && `NIF ${em.nif}`, em.telefono, em.email].filter(Boolean).join('  ·  '), M, H - 17.5);
-    doc.setFont('helvetica', 'bold'); doc.text(`Página ${pg} de ${total}`, D, H - 17.5, { align: 'right' });
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(70);
-    doc.text(doc.splitTextToSize(tx.rgpd || '', D - M).slice(0, 2), M, H - 13.5);
-    doc.text(`${tx.codigo || ''}  ${tx.revision || ''}`.trim(), M, H - 6.5);
-    doc.text('Este documento no constituye factura. La factura se emitirá tras la aceptación del presupuesto.', D, H - 6.5, { align: 'right' });
-    if (p.estado === 'borrador') {
-      try { doc.setGState(new doc.GState({ opacity: 0.12 })); } catch (e) {}
-      doc.setTextColor(0); doc.setFont('helvetica', 'bold'); doc.setFontSize(64);
-      doc.text('BORRADOR', W / 2, H / 2, { align: 'center', angle: 35 });
-      try { doc.setGState(new doc.GState({ opacity: 1 })); } catch (e) {}
-    }
-  }
-  doc.setProperties({ title: `Presupuesto ${numero}`, author: em.nombre, subject: `Presupuesto ${numero} · ${p.cliente.nombre}` });
-  return doc;
-}
+// Mismo diseño exacto que las facturas (logo, tipografía, colores, tabla, totales y pie)
+const generarPDFPresupuesto = p => generarPDF(p, { presupuesto: true });
 function descargarPDFPresupuesto(p) {
   try {
     const nombre = `Presupuesto_${p.numero || 'BORRADOR'}_${(p.cliente.nombre || 'cliente').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '_')}.pdf`;
