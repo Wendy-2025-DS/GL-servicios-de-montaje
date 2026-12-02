@@ -1999,25 +1999,33 @@ async function convertirEnFactura(p) {
 
 function generarPDFPresupuesto(p) {
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const W = 210, H = 297, M = 14, D = W - M;
-  const negro = () => { doc.setTextColor(0); doc.setDrawColor(0); };
-  const linea = (y, w = 0.2) => { doc.setDrawColor(0); doc.setLineWidth(w); doc.line(M, y, D, y); };
-  const dinero = v => new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v) + ' €';
-  const pct = v => String(v).replace('.', ',') + ' %';
+  // Mismo diseño que generarPDF (facturas): cabecera, márgenes, tabla, totales y pie
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const W = 210, H = 297, M = 15, D = W - M;
+  const usarActuales = p.estado === 'borrador';
+  const em = usarActuales ? db.ajustes.emisor : (p.emisor || db.ajustes.emisor);   // numerados: datos congelados al numerar
+  const tx = !usarActuales && p.textos ? p.textos : { rgpd: db.ajustes.textoRGPD, codigo: db.ajustes.codigoDocumento, revision: db.ajustes.revisionDocumento };
+  const logo = usarActuales ? logoActual() : (p.logo || LOGO_POR_DEFECTO);
   const c = calcular(p), varios = c.porTipo.length > 1;
-  const em = p.emisor || db.ajustes.emisor;
-  const tx = p.textos || { rgpd: db.ajustes.textoRGPD, codigo: db.ajustes.codigoDocumento, revision: db.ajustes.revisionDocumento };
-  const logo = p.logo || db.ajustes.logo || null;
-  if (logo) { try { doc.addImage(logo, logo.startsWith('data:image/png') ? 'PNG' : 'JPEG', M, 8, 36, 18, '', 'FAST'); } catch (e) {} }
-  negro(); doc.setFont('helvetica', 'bold'); doc.setFontSize(20);
-  doc.text('PRESUPUESTO', logo ? 56 : M, 18);
   const numero = p.numero || 'BORRADOR';
+  const negro = () => { doc.setTextColor(0); doc.setDrawColor(0); };
+  const linea = (y, g = 0.3) => { doc.setLineWidth(g); doc.line(M, y, D, y); };
+  const dinero = n => euro(n).replace(/ /g, ' ');
+  negro();
+
+  // --- Cabecera: logo a color arriba a la izquierda, título a la derecha ---
+  try {
+    const ip = doc.getImageProperties(logo), lw = 46, lh = Math.min(30, lw * ip.height / ip.width);
+    doc.addImage(logo, ip.fileType, M, 12, lh === 30 ? 30 * ip.width / ip.height : lw, lh);
+  } catch (e) {}
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(24);
+  doc.text('PRESUPUESTO', D, 21, { align: 'right' });
+  doc.setFontSize(9.5);
   const meta = [['Nº presupuesto', numero], ['Fecha de emisión', fecha(p.fechaExpedicion)]];
   if (p.validezHasta) meta.push(['Válido hasta', fecha(p.validezHasta)]);
   meta.forEach(([k, v], ii) => {
     const yy = 28 + ii * 4.8;
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text(k + ':', D - 34, yy, { align: 'right' });
+    doc.setFont('helvetica', 'normal'); doc.text(k + ':', D - 34, yy, { align: 'right' });
     doc.setFont('helvetica', 'bold'); doc.text(v, D, yy, { align: 'right' });
   });
   let y = Math.max(46, 28 + meta.length * 4.8 + 2);
