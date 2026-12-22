@@ -37,7 +37,7 @@ const CONFIG = {
     cp: "",
     ciudad: "",
     provincia: "",
-    pais: "España",
+    pais: "",                // Se elige en Ajustes
     telefono: "",
     email: "guamanmontajes@gmail.com",
     web: ""
@@ -655,6 +655,259 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const copia = o => JSON.parse(JSON.stringify(o));
 
+/* Países: nombre oficial en español (nombre oficial en inglés).
+   Agrupados por la inicial del nombre común: "Reino de España" está en la E. */
+const PAISES = {
+  A: [
+    "República Islámica de Afganistán (Islamic Republic of Afghanistan)",
+    "República de Albania (Republic of Albania)",
+    "República Federal de Alemania (Federal Republic of Germany)",
+    "Principado de Andorra (Principality of Andorra)",
+    "República de Angola (Republic of Angola)",
+    "Antigua y Barbuda (Antigua and Barbuda)",
+    "Reino de Arabia Saudí (Kingdom of Saudi Arabia)",
+    "República Argelina Democrática y Popular (People's Democratic Republic of Algeria)",
+    "República Argentina (Argentine Republic)",
+    "República de Armenia (Republic of Armenia)",
+    "Mancomunidad de Australia (Commonwealth of Australia)",
+    "República de Austria (Republic of Austria)",
+    "República de Azerbaiyán (Republic of Azerbaijan)"
+  ],
+  B: [
+    "Mancomunidad de las Bahamas (Commonwealth of The Bahamas)",
+    "República Popular de Bangladés (People's Republic of Bangladesh)",
+    "Barbados (Barbados)",
+    "Reino de Baréin (Kingdom of Bahrain)",
+    "Reino de Bélgica (Kingdom of Belgium)",
+    "Belice (Belize)",
+    "República de Benín (Republic of Benin)",
+    "República de Bielorrusia (Republic of Belarus)",
+    "República de la Unión de Myanmar (Birmania) (Republic of the Union of Myanmar)",
+    "Estado Plurinacional de Bolivia (Plurinational State of Bolivia)",
+    "Bosnia y Herzegovina (Bosnia and Herzegovina)",
+    "República de Botsuana (Republic of Botswana)",
+    "República Federativa de Brasil (Federative Republic of Brazil)",
+    "Nación de Brunéi, Morada de la Paz (Nation of Brunei, Abode of Peace)",
+    "República de Bulgaria (Republic of Bulgaria)",
+    "Burkina Faso (Burkina Faso)",
+    "República de Burundi (Republic of Burundi)",
+    "Reino de Bután (Kingdom of Bhutan)"
+  ],
+  C: [
+    "República de Cabo Verde (Republic of Cabo Verde)",
+    "Reino de Camboya (Kingdom of Cambodia)",
+    "República de Camerún (Republic of Cameroon)",
+    "Canadá (Canada)",
+    "Estado de Catar (State of Qatar)",
+    "República Centroafricana (Central African Republic)",
+    "República de Chad (Republic of Chad)",
+    "República Checa (Czech Republic)",
+    "República de Chile (Republic of Chile)",
+    "República Popular China (People's Republic of China)",
+    "República de Chipre (Republic of Cyprus)",
+    "Estado de la Ciudad del Vaticano (Vatican City State)",
+    "República de Colombia (Republic of Colombia)",
+    "Unión de las Comoras (Union of the Comoros)",
+    "República del Congo (Republic of the Congo)",
+    "República Democrática del Congo (Democratic Republic of the Congo)",
+    "República Popular Democrática de Corea (Corea del Norte) (Democratic People's Republic of Korea)",
+    "República de Corea (Corea del Sur) (Republic of Korea)",
+    "República de Costa de Marfil (Republic of Côte d'Ivoire)",
+    "República de Costa Rica (Republic of Costa Rica)",
+    "República de Croacia (Republic of Croatia)",
+    "República de Cuba (Republic of Cuba)"
+  ],
+  D: [
+    "Reino de Dinamarca (Kingdom of Denmark)",
+    "Mancomunidad de Dominica (Commonwealth of Dominica)"
+  ],
+  E: [
+    "República del Ecuador (Republic of Ecuador)",
+    "República Árabe de Egipto (Arab Republic of Egypt)",
+    "República de El Salvador (Republic of El Salvador)",
+    "Emiratos Árabes Unidos (United Arab Emirates)",
+    "Estado de Eritrea (State of Eritrea)",
+    "República Eslovaca (Slovak Republic)",
+    "República de Eslovenia (Republic of Slovenia)",
+    "Reino de España (Kingdom of Spain)",
+    "Estados Unidos de América (United States of America)",
+    "República de Estonia (Republic of Estonia)",
+    "Reino de Esuatini (Kingdom of Eswatini)",
+    "República Democrática Federal de Etiopía (Federal Democratic Republic of Ethiopia)"
+  ],
+  F: [
+    "República de Filipinas (Republic of the Philippines)",
+    "República de Finlandia (Republic of Finland)",
+    "República de Fiyi (Republic of Fiji)",
+    "República Francesa (French Republic)"
+  ],
+  G: [
+    "República Gabonesa (Gabonese Republic)",
+    "República de Gambia (Republic of The Gambia)",
+    "Georgia (Georgia)",
+    "República de Ghana (Republic of Ghana)",
+    "Granada (Grenada)",
+    "República Helénica (Grecia) (Hellenic Republic)",
+    "República de Guatemala (Republic of Guatemala)",
+    "República de Guinea (Republic of Guinea)",
+    "República de Guinea-Bisáu (Republic of Guinea-Bissau)",
+    "República de Guinea Ecuatorial (Republic of Equatorial Guinea)",
+    "República Cooperativa de Guyana (Co-operative Republic of Guyana)"
+  ],
+  H: [
+    "República de Haití (Republic of Haiti)",
+    "República de Honduras (Republic of Honduras)",
+    "Hungría (Hungary)"
+  ],
+  I: [
+    "República de la India (Republic of India)",
+    "República de Indonesia (Republic of Indonesia)",
+    "República de Irak (Republic of Iraq)",
+    "República Islámica de Irán (Islamic Republic of Iran)",
+    "Irlanda (Ireland)",
+    "Islandia (Iceland)",
+    "República de las Islas Marshall (Republic of the Marshall Islands)",
+    "Islas Salomón (Solomon Islands)",
+    "Estado de Israel (State of Israel)",
+    "República Italiana (Italian Republic)"
+  ],
+  J: [
+    "Jamaica (Jamaica)",
+    "Japón (Japan)",
+    "Reino Hachemita de Jordania (Hashemite Kingdom of Jordan)"
+  ],
+  K: [
+    "República de Kazajistán (Republic of Kazakhstan)",
+    "República de Kenia (Republic of Kenya)",
+    "República Kirguisa (Kyrgyz Republic)",
+    "República de Kiribati (Republic of Kiribati)",
+    "Estado de Kuwait (State of Kuwait)"
+  ],
+  L: [
+    "República Democrática Popular de Laos (Lao People's Democratic Republic)",
+    "Reino de Lesoto (Kingdom of Lesotho)",
+    "República de Letonia (Republic of Latvia)",
+    "República Libanesa (Lebanese Republic)",
+    "República de Liberia (Republic of Liberia)",
+    "Estado de Libia (State of Libya)",
+    "Principado de Liechtenstein (Principality of Liechtenstein)",
+    "República de Lituania (Republic of Lithuania)",
+    "Gran Ducado de Luxemburgo (Grand Duchy of Luxembourg)"
+  ],
+  M: [
+    "República de Macedonia del Norte (Republic of North Macedonia)",
+    "República de Madagascar (Republic of Madagascar)",
+    "Malasia (Malaysia)",
+    "República de Malaui (Republic of Malawi)",
+    "República de Maldivas (Republic of Maldives)",
+    "República de Malí (Republic of Mali)",
+    "República de Malta (Republic of Malta)",
+    "Reino de Marruecos (Kingdom of Morocco)",
+    "República de Mauricio (Republic of Mauritius)",
+    "República Islámica de Mauritania (Islamic Republic of Mauritania)",
+    "Estados Unidos Mexicanos (United Mexican States)",
+    "Estados Federados de Micronesia (Federated States of Micronesia)",
+    "República de Moldavia (Republic of Moldova)",
+    "Principado de Mónaco (Principality of Monaco)",
+    "Mongolia (Mongolia)",
+    "Montenegro (Montenegro)",
+    "República de Mozambique (Republic of Mozambique)"
+  ],
+  N: [
+    "República de Namibia (Republic of Namibia)",
+    "República de Nauru (Republic of Nauru)",
+    "Nepal (Nepal)",
+    "República de Nicaragua (Republic of Nicaragua)",
+    "República del Níger (Republic of the Niger)",
+    "República Federal de Nigeria (Federal Republic of Nigeria)",
+    "Reino de Noruega (Kingdom of Norway)",
+    "Nueva Zelanda (New Zealand)"
+  ],
+  O: [
+    "Sultanía de Omán (Sultanate of Oman)"
+  ],
+  P: [
+    "Reino de los Países Bajos (Kingdom of the Netherlands)",
+    "República Islámica de Pakistán (Islamic Republic of Pakistan)",
+    "República de Palaos (Republic of Palau)",
+    "Estado de Palestina (State of Palestine)",
+    "República de Panamá (Republic of Panama)",
+    "Estado Independiente de Papúa Nueva Guinea (Independent State of Papua New Guinea)",
+    "República del Paraguay (Republic of Paraguay)",
+    "República del Perú (Republic of Peru)",
+    "República de Polonia (Republic of Poland)",
+    "República Portuguesa (Portuguese Republic)"
+  ],
+  R: [
+    "Reino Unido de Gran Bretaña e Irlanda del Norte (United Kingdom of Great Britain and Northern Ireland)",
+    "República Dominicana (Dominican Republic)",
+    "República de Ruanda (Republic of Rwanda)",
+    "Rumanía (Romania)",
+    "Federación de Rusia (Russian Federation)"
+  ],
+  S: [
+    "Estado Independiente de Samoa (Independent State of Samoa)",
+    "Federación de San Cristóbal y Nieves (Federation of Saint Kitts and Nevis)",
+    "República de San Marino (Republic of San Marino)",
+    "San Vicente y las Granadinas (Saint Vincent and the Grenadines)",
+    "Santa Lucía (Saint Lucia)",
+    "República Democrática de Santo Tomé y Príncipe (Democratic Republic of Sao Tome and Principe)",
+    "República de Senegal (Republic of Senegal)",
+    "República de Serbia (Republic of Serbia)",
+    "República de Seychelles (Republic of Seychelles)",
+    "República de Sierra Leona (Republic of Sierra Leone)",
+    "República de Singapur (Republic of Singapore)",
+    "República Árabe Siria (Syrian Arab Republic)",
+    "República Federal de Somalia (Federal Republic of Somalia)",
+    "República Democrática Socialista de Sri Lanka (Democratic Socialist Republic of Sri Lanka)",
+    "República de Sudáfrica (Republic of South Africa)",
+    "República del Sudán (Republic of the Sudan)",
+    "República de Sudán del Sur (Republic of South Sudan)",
+    "Reino de Suecia (Kingdom of Sweden)",
+    "Confederación Suiza (Swiss Confederation)",
+    "República de Surinam (Republic of Suriname)"
+  ],
+  T: [
+    "Reino de Tailandia (Kingdom of Thailand)",
+    "República Unida de Tanzania (United Republic of Tanzania)",
+    "República de Tayikistán (Republic of Tajikistan)",
+    "República Democrática de Timor Oriental (Democratic Republic of Timor-Leste)",
+    "República Togolesa (Togolese Republic)",
+    "Reino de Tonga (Kingdom of Tonga)",
+    "República de Trinidad y Tobago (Republic of Trinidad and Tobago)",
+    "República Tunecina (Republic of Tunisia)",
+    "Turkmenistán (Turkmenistan)",
+    "República de Turquía (Republic of Türkiye)",
+    "Tuvalu (Tuvalu)"
+  ],
+  U: [
+    "Ucrania (Ukraine)",
+    "República de Uganda (Republic of Uganda)",
+    "República Oriental del Uruguay (Oriental Republic of Uruguay)",
+    "República de Uzbekistán (Republic of Uzbekistan)"
+  ],
+  V: [
+    "República de Vanuatu (Republic of Vanuatu)",
+    "República Bolivariana de Venezuela (Bolivarian Republic of Venezuela)",
+    "República Socialista de Vietnam (Socialist Republic of Viet Nam)"
+  ],
+  Y: [
+    "República de Yemen (Republic of Yemen)",
+    "República de Yibuti (Republic of Djibouti)"
+  ],
+  Z: [
+    "República de Zambia (Republic of Zambia)",
+    "República de Zimbabue (Republic of Zimbabwe)"
+  ]
+};
+// Un valor antiguo que no esté en la lista (p. ej. "España") se conserva como opción
+function selectorPais(atributos, valor) {
+  const v = String(valor ?? '').trim(), enLista = Object.values(PAISES).some(ps => ps.includes(v));
+  const opcion = p => `<option value="${esc(p)}" ${p === v ? 'selected' : ''}>${esc(p)}</option>`;
+  return `<label>País<select ${atributos}><option value="">— Elige un país —</option>${v && !enLista ? opcion(v) : ''}
+    ${Object.entries(PAISES).map(([letra, ps]) => `<optgroup label="${letra}">${ps.map(opcion).join('')}</optgroup>`).join('')}</select></label>`;
+}
+
 function toast(texto) {
   $$('.toast').forEach(x => x.remove());
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = texto;
@@ -1034,7 +1287,7 @@ function nuevaFactura() {
   return {
     id: uid(), estado: 'borrador', tipo: 'ordinaria', serie: a.serie, numero: null, correlativo: null, anio: null,
     fechaExpedicion: f, fechaOperacion: '', vencimiento: sumarDias(f, a.diasVencimiento),
-    cliente: { id: '', nombre: '', nif: '', direccion: '', cp: '', ciudad: '', provincia: '', pais: 'España', email: '', telefono: '' },
+    cliente: { id: '', nombre: '', nif: '', direccion: '', cp: '', ciudad: '', provincia: '', pais: '', email: '', telefono: '' },
     lineas: [{ desc: '', cant: 1, precio: '', dto: 0, iva: a.ivaPorDefecto }],
     irpf: a.irpfPorDefecto, formaPago: a.formaPago, iban: a.iban,
     observaciones: a.observacionesPorDefecto, garantia: a.garantia, mencionLegal: a.mencionExencion,
@@ -1088,6 +1341,7 @@ function pintarEditor() {
           <div class="rejilla">
             ${campo('cp', 'Código postal')}${campo('ciudad', 'Población')}${campo('provincia', 'Provincia')}
           </div>
+          ${selectorPais('id="c-pais" data-cli="pais"', f.cliente.pais)}
           <div class="rejilla">${campo('telefono', 'Teléfono', 'tel')}${campo('email', 'Email', 'email')}</div>
           ${!bloqueada ? `<label class="check"><input type="checkbox" id="e-guardar-cli" ${f.guardarCliente !== false ? 'checked' : ''}> Guardar en mi lista de clientes</label>` : ''}
         </section>
@@ -1559,7 +1813,7 @@ function pintarClientes() {
     <div class="fila entre"><div><h1>Clientes</h1><p class="sub" style="margin:0">${db.clientes.length} guardados. Se añaden también al guardar una factura.</p></div>
       <button class="btn prim" id="b-nuevo-cli">+ Nuevo cliente</button></div>
     ${c ? `<section class="panel pila"><h2>${c.creado ? 'Editar cliente' : 'Nuevo cliente'}</h2>
-      <div class="rejilla">${campos.map(([k, e]) => `<label>${e}<input id="cl-${k}" data-k="${k}" value="${esc(c[k])}"></label>`).join('')}</div>
+      <div class="rejilla">${campos.map(([k, e]) => k === 'pais' ? selectorPais('id="cl-pais" data-k="pais"', c.pais) : `<label>${e}<input id="cl-${k}" data-k="${k}" value="${esc(c[k])}"></label>`).join('')}</div>
       <small style="color:var(--tinta-2)">Los cambios se aplican a las facturas nuevas y a los borradores. Las facturas emitidas conservan los datos con los que se emitieron.</small>
       <div class="fila"><button class="btn prim" id="b-cli-ok">Guardar cliente</button><button class="btn" id="b-cli-no">Cancelar</button></div>
     </section>` : ''}
@@ -1572,7 +1826,7 @@ function pintarClientes() {
           <button class="btn chico peligro" data-del="${x.id}">Borrar</button></div></td></tr>`).join('')}</tbody></table>`
       : `<div class="vacio">Aún no tienes clientes guardados.</div>`}</div>
   </div>`;
-  $('#b-nuevo-cli').onclick = () => { clienteEditando = { id: uid(), pais: 'España' }; pintarClientes(); $('#cl-nombre').focus(); };
+  $('#b-nuevo-cli').onclick = () => { clienteEditando = { id: uid(), pais: '' }; pintarClientes(); $('#cl-nombre').focus(); };
   if (c) {
     $$('[data-k]').forEach(i => i.oninput = () => c[i.dataset.k] = i.value);
     $('#b-cli-no').onclick = () => { clienteEditando = null; pintarClientes(); };
@@ -1611,7 +1865,7 @@ function pintarAjustes() {
     <section class="panel pila"><h2>Tus datos fiscales</h2>
       <div class="rejilla">${ce('nombre', 'Nombre y apellidos o razón social *')}${ce('nombreComercial', 'Nombre comercial')}${ce('nif', 'NIF / NIE *', '12345678Z')}</div>
       ${ce('direccion', 'Dirección *', 'Calle, número, piso')}
-      <div class="rejilla">${ce('cp', 'Código postal')}${ce('ciudad', 'Población')}${ce('provincia', 'Provincia')}${ce('pais', 'País')}</div>
+      <div class="rejilla">${ce('cp', 'Código postal')}${ce('ciudad', 'Población')}${ce('provincia', 'Provincia')}${selectorPais('id="a-e-pais" data-em="pais"', e.pais)}</div>
       <div class="rejilla">${ce('telefono', 'Teléfono')}${ce('email', 'Email')}${ce('web', 'Web')}</div>
     </section>
     <section class="panel pila"><h2>Logotipo</h2>
@@ -1677,7 +1931,7 @@ function nuevaPresupuesto() {
     id: uid(), estado: 'borrador', serie: a.seriePresupuesto || 'PGL',
     numero: null, correlativo: null, anio: null,
     fechaExpedicion: f, validezHasta: sumarDias(f, 30),
-    cliente: { id: '', nombre: '', nif: '', direccion: '', cp: '', ciudad: '', provincia: '', pais: 'España', email: '', telefono: '' },
+    cliente: { id: '', nombre: '', nif: '', direccion: '', cp: '', ciudad: '', provincia: '', pais: '', email: '', telefono: '' },
     lineas: [{ desc: '', cant: 1, precio: '', dto: 0, iva: a.ivaPorDefecto }],
     irpf: 0, observaciones: a.observacionesPorDefecto || '',
     condiciones: 'Presupuesto válido durante 30 días desde la fecha de emisión. Este documento no tiene carácter de factura; la factura se emitirá tras la aceptación formal del presupuesto.',
@@ -1770,6 +2024,7 @@ function pintarEditorPresupuesto() {
           </div>
           ${campo('direccion', 'Dirección')}
           <div class="rejilla">${campo('cp', 'Código postal')}${campo('ciudad', 'Población')}${campo('provincia', 'Provincia')}</div>
+          ${selectorPais('id="pc-pais" data-cli="pais"', p.cliente.pais)}
           <div class="rejilla">${campo('telefono', 'Teléfono', 'tel')}${campo('email', 'Email', 'email')}</div>
           ${!soloLectura ? `<label class="check"><input type="checkbox" id="pe-guardar-cli" ${p.guardarCliente !== false ? 'checked' : ''}> Guardar en mi lista de clientes</label>` : ''}
         </section>
